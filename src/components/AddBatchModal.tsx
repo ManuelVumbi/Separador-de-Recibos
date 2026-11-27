@@ -3,6 +3,7 @@ import { X, PlusCircle, Upload, FileText, Check, AlertCircle, FileCheck2, ArrowD
 import { ReceiptData } from '../types/receipt';
 import { splitUploadedPdf } from '../utils/pdfGenerator';
 import { extractTextFromPdfPages } from '../utils/pdfTextExtractor';
+import { extractPeriodFromFileName, getCurrentMonthYearPt } from '../utils/periodExtractor';
 import { sanitizeFileName, formatFileName } from '../data';
 
 interface AddBatchModalProps {
@@ -21,7 +22,8 @@ export const AddBatchModal: React.FC<AddBatchModalProps> = ({
   namingPattern = 'Recibo_{MECAN}_{NOME_LIMPO}.pdf',
 }) => {
   const [batchName, setBatchName] = useState('Novo Lote de Recibos');
-  const [period, setPeriod] = useState('Outubro 2026');
+  const [period, setPeriod] = useState(() => getCurrentMonthYearPt());
+  const [periodManuallyEdited, setPeriodManuallyEdited] = useState(false);
   const [companyName, setCompanyName] = useState('Espacie Services, Lda');
   const [companyNif, setCompanyNif] = useState('5402038937');
 
@@ -44,6 +46,7 @@ export const AddBatchModal: React.FC<AddBatchModalProps> = ({
     setError(null);
     setSelectedFile(file);
     setBatchName(`Lote - ${file.name.replace('.pdf', '')}`);
+    setPeriodManuallyEdited(false);
     try {
       setIsAnalyzing(true);
       const buffer = await file.arrayBuffer();
@@ -51,11 +54,33 @@ export const AddBatchModal: React.FC<AddBatchModalProps> = ({
       setExtractedPages(pages);
       setFilePageCount(pages.length);
 
+      let detectedPeriod = extractPeriodFromFileName(file.name);
       try {
         const textInfo = await extractTextFromPdfPages(buffer);
         setPageTextList(textInfo);
+
+        // Find dominant period across extracted PDF pages
+        const periodCounts = new Map<string, number>();
+        textInfo.forEach((info) => {
+          if (info?.period) {
+            periodCounts.set(info.period, (periodCounts.get(info.period) || 0) + 1);
+          }
+        });
+        let maxCount = 0;
+        periodCounts.forEach((count, p) => {
+          if (count > maxCount) {
+            maxCount = count;
+            detectedPeriod = p;
+          }
+        });
       } catch (e) {
         console.warn('Text extraction fallback in modal:', e);
+      }
+
+      if (detectedPeriod) {
+        setPeriod(detectedPeriod);
+      } else {
+        setPeriod(getCurrentMonthYearPt());
       }
     } catch (err: any) {
       setError('Erro ao ler páginas do PDF: ' + err.message);
@@ -137,7 +162,7 @@ export const AddBatchModal: React.FC<AddBatchModalProps> = ({
         beneficiaryNumber: '00' + Math.floor(1000000 + Math.random() * 9000000),
         taxNumber: '00' + Math.floor(100000000 + Math.random() * 900000000) + 'LA011',
         department: 'DPT INDUSTRIAL',
-        period,
+        period: periodManuallyEdited ? period : pageTextInfo?.period || period,
         closingDate: new Date().toLocaleDateString('pt-PT'),
         daysWorked: 20,
         hourlyRate: 350.0,
@@ -211,9 +236,12 @@ export const AddBatchModal: React.FC<AddBatchModalProps> = ({
               <input
                 type="text"
                 value={period}
-                onChange={(e) => setPeriod(e.target.value)}
+                onChange={(e) => {
+                  setPeriod(e.target.value);
+                  setPeriodManuallyEdited(true);
+                }}
                 className="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-md focus:outline-none focus:border-blue-700 text-xs"
-                placeholder="Ex: Setembro 2026"
+                placeholder="Ex: Novembro 2026"
               />
             </div>
             <div>

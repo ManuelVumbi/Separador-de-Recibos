@@ -1,6 +1,7 @@
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfjsWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { inflate } from 'pako';
+import { extractPeriodFromLines } from './periodExtractor';
 
 // Configure pdfjs worker to use the local Vite-bundled worker URL
 if (typeof window !== 'undefined') {
@@ -126,19 +127,7 @@ export function parseFieldsFromLines(lines: string[], pageNumber: number): Extra
       }
     }
 
-    // 4. Period
-    const periodMatch = line.match(
-      /(?:Per[íi]odo|Periodo|M[êe]s|Referente)\s*[:.]?\s*([A-Za-zÀ-ÖØ-öø-ÿ0-9\s/]+)/i
-    );
-    if (periodMatch && periodMatch[1] && !period) {
-      let candidate = periodMatch[1]
-        .replace(/\s*(?:Data|Fecho|Dias|N\.?[ºo°]|Venc|Processamento).*$/i, '')
-        .replace(/\s+/g, ' ')
-        .trim();
-      if (candidate.length >= 3) {
-        period = candidate;
-      }
-    }
+    // 4. Period is extracted robustly across all lines via extractPeriodFromLines() after the loop
 
     // 5. Financial Totals in Primavera BSS (Handles single-line and multi-line headers/values)
     if (/(?:Total\s+L[íi]quido|L[íi]quido\s+a\s+Receber|Valor\s+L[íi]quido|L[ÍI]QUIDO)/i.test(line)) {
@@ -243,6 +232,9 @@ export function parseFieldsFromLines(lines: string[], pageNumber: number): Extra
     }
   }
 
+  // Extract and normalize payroll period across all lines (handles names, numbers, dates, next-line values)
+  period = extractPeriodFromLines(lines);
+
   return {
     pageNumber,
     employeeName,
@@ -342,6 +334,8 @@ function extractWithPakoFallback(fileBuffer: ArrayBuffer): ExtractedPageInfo[] {
 }
 
 export async function extractTextFromPdfPages(fileBuffer: ArrayBuffer): Promise<ExtractedPageInfo[]> {
+  let pagesInfo: ExtractedPageInfo[] = [];
+
   try {
     const loadingTask = pdfjsLib.getDocument({
       data: new Uint8Array(fileBuffer),
@@ -350,7 +344,6 @@ export async function extractTextFromPdfPages(fileBuffer: ArrayBuffer): Promise<
     });
     const pdfDoc = await loadingTask.promise;
     const numPages = pdfDoc.numPages;
-    const pagesInfo: ExtractedPageInfo[] = [];
 
     for (let i = 1; i <= numPages; i++) {
       try {
@@ -403,6 +396,11 @@ export async function extractTextFromPdfPages(fileBuffer: ArrayBuffer): Promise<
   const fallbackPages = extractWithPakoFallback(fileBuffer);
   if (fallbackPages.length > 0) {
     return fallbackPages;
+  }
+
+  // Return pdfjsLib results if any text or period was extracted
+  if (pagesInfo.some((p) => p.rawText.trim().length > 0 || Boolean(p.period))) {
+    return pagesInfo;
   }
 
   return [];

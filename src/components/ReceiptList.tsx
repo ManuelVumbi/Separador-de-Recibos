@@ -421,7 +421,7 @@ export const ReceiptList: React.FC<ReceiptListProps> = ({
                       )}
                       <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
                         <span className="text-[11px] text-slate-400 dark:text-slate-500">
-                          {r.sourceDoc} · Folha {r.pageNumber}
+                          {r.sourceDoc} · Folha {r.pageNumber} · <strong className="font-medium text-slate-600 dark:text-slate-300">{r.period}</strong>
                         </span>
                         <span className="inline-flex items-center text-[9px] font-semibold text-app-primary app-primary-subtle-btn border px-1 py-0.2 rounded" title="Recibo original extraído folha a folha">
                           Original

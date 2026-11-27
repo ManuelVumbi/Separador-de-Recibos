@@ -32,6 +32,7 @@ import { ThemeModal } from './components/ThemeModal';
 import { exportReceiptsToZip, downloadBlob, ExportProgress } from './utils/zipExport';
 import { splitUploadedPdf } from './utils/pdfGenerator';
 import { extractTextFromPdfPages } from './utils/pdfTextExtractor';
+import { extractPeriodFromFileName, getCurrentMonthYearPt } from './utils/periodExtractor';
 import { sanitizeFileName, formatFileName, allInitialReceipts } from './data';
 import { batch1Receipts } from './data/batch1';
 import { batch2Receipts } from './data/batch2';
@@ -127,13 +128,42 @@ export default function App() {
 
   // Hydrate receipts with original PDF byte buffers from persistent IndexedDB
   useEffect(() => {
-    hydrateReceiptsFromPdfStorage(receipts).then((hydrated) => {
-      const hasNewBuffers = hydrated.some((hr, idx) => {
+    hydrateReceiptsFromPdfStorage(receipts).then(async (hydrated) => {
+      let updatedList = hydrated;
+      let changed = hydrated.some((hr, idx) => {
         const orig = receipts[idx];
         return orig && !orig.originalPdfBytes && Boolean(hr.originalPdfBytes);
       });
-      if (hasNewBuffers) {
-        setReceipts(hydrated);
+
+      // Auto-repair previously uploaded batch receipts that fell back to 'Setembro 2026'
+      const repaired = await Promise.all(
+        updatedList.map(async (r) => {
+          if (r.id.startsWith('batch-') && r.period === 'Setembro 2026') {
+            const fromSource = extractPeriodFromFileName(r.sourceDoc);
+            if (fromSource && fromSource !== 'Setembro 2026') {
+              changed = true;
+              return { ...r, period: fromSource };
+            }
+            if (r.originalPdfBytes && r.originalPdfBytes.length > 0) {
+              try {
+                const copyBuf = r.originalPdfBytes.slice().buffer;
+                const info = await extractTextFromPdfPages(copyBuf);
+                const detected = info[0]?.period;
+                if (detected && detected !== 'Setembro 2026') {
+                  changed = true;
+                  return { ...r, period: detected };
+                }
+              } catch {
+                // Ignore re-extraction failures
+              }
+            }
+          }
+          return r;
+        })
+      );
+
+      if (changed) {
+        setReceipts(repaired);
       }
     });
   }, []);
@@ -213,7 +243,7 @@ export default function App() {
       const newReceipts: ReceiptData[] = [];
       const timestamp = new Date().toLocaleDateString('pt-PT');
 
-      // Extract text from each page to identify the correct employee
+      // Extract text from each page to identify the correct employee and period
       let extractedInfo: any[] = [];
       try {
         extractedInfo = await extractTextFromPdfPages(buffer);
@@ -221,12 +251,31 @@ export default function App() {
         console.warn('Text extraction warning:', e);
       }
 
+      // Determine dominant period across all extracted pages, or from filename, or current month/year
+      const periodCounts = new Map<string, number>();
+      extractedInfo.forEach((info) => {
+        if (info?.period) {
+          periodCounts.set(info.period, (periodCounts.get(info.period) || 0) + 1);
+        }
+      });
+      let batchDetectedPeriod: string | undefined;
+      let maxPeriodCount = 0;
+      periodCounts.forEach((count, p) => {
+        if (count > maxPeriodCount) {
+          maxPeriodCount = count;
+          batchDetectedPeriod = p;
+        }
+      });
+
+      const fileNamePeriod = extractPeriodFromFileName(file.name);
+      const fallbackBatchPeriod = batchDetectedPeriod || fileNamePeriod || getCurrentMonthYearPt();
+
       for (let i = 1; i <= pageCount; i++) {
         const pageTextInfo = extractedInfo[i - 1];
         let employeeName = pageTextInfo?.employeeName?.trim();
         let mechanicalNumber = pageTextInfo?.mechanicalNumber;
         let category = pageTextInfo?.category || 'OPERADOR';
-        let period = pageTextInfo?.period || 'Setembro 2026';
+        const period = pageTextInfo?.period || fallbackBatchPeriod;
         let netPay = pageTextInfo?.netPay;
         let totalEarnings = pageTextInfo?.totalEarnings;
         let totalDeductions = pageTextInfo?.totalDeductions;
@@ -247,14 +296,13 @@ export default function App() {
           if (!totalDeductions) totalDeductions = knownSample.totalDeductions;
         }
 
-        // Fallback to batch 1 or batch 2 if matched by page count and missing
+        // Fallback to batch 1 or batch 2 employee metadata if matched by page count and missing (never overwrite period)
         if (!employeeName || !netPay) {
           if (pageCount === 30 && batch1Receipts[i - 1]) {
             const b1 = batch1Receipts[i - 1];
             if (!employeeName) employeeName = b1.employeeName;
             if (!mechanicalNumber) mechanicalNumber = b1.mechanicalNumber;
             category = b1.category;
-            period = b1.period;
             if (!netPay) netPay = b1.netPay;
             if (!totalEarnings) totalEarnings = b1.totalEarnings;
             if (!totalDeductions) totalDeductions = b1.totalDeductions;
@@ -263,7 +311,6 @@ export default function App() {
             if (!employeeName) employeeName = b2.employeeName;
             if (!mechanicalNumber) mechanicalNumber = b2.mechanicalNumber;
             category = b2.category;
-            period = b2.period;
             if (!netPay) netPay = b2.netPay;
             if (!totalEarnings) totalEarnings = b2.totalEarnings;
             if (!totalDeductions) totalDeductions = b2.totalDeductions;
@@ -434,8 +481,8 @@ export default function App() {
     }
     setNotification({
       id: String(Date.now()),
-      message: 'Nome do colaborador atualizado com sucesso.',
-      sub: `Ficheiro renomeado para: ${updated.suggestedFileName}`,
+      message: 'Dados do recibo atualizados com sucesso.',
+      sub: `${updated.employeeName} (${updated.period}) · Ficheiro: ${updated.suggestedFileName}`,
     });
   };
 

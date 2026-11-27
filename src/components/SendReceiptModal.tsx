@@ -28,41 +28,11 @@ import { findMatchingContact } from '../utils/contactStorage';
 import { getReceiptPdfBlob } from '../utils/pdfGenerator';
 import { downloadBlob } from '../utils/zipExport';
 import { formatFileName } from '../data';
+import { formatReferenceMonthYearPt } from '../utils/periodExtractor';
 
-// Helper to format reference month and year in Portuguese: e.g. "Agosto de 2026"
+// Helper to format reference month and year in Portuguese: e.g. "Novembro de 2026"
 export function formatReferenceMonthYear(period?: string): string {
-  if (!period) return 'Agosto de 2026';
-  const trimmed = period.trim();
-
-  // If it already has " de " (e.g. "Agosto de 2026" or "Setembro de 2026")
-  if (/^[A-Za-zÀ-ÿ]+\s+de\s+\d{4}$/i.test(trimmed)) {
-    return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
-  }
-
-  // If format like "Agosto 2026", "Setembro 2026", etc.
-  const monthNameMatch = trimmed.match(/^([A-Za-zÀ-ÿ]+)\s+(\d{4})$/i);
-  if (monthNameMatch) {
-    const m = monthNameMatch[1];
-    const y = monthNameMatch[2];
-    const capM = m.charAt(0).toUpperCase() + m.slice(1).toLowerCase();
-    return `${capM} de ${y}`;
-  }
-
-  // If numeric format like "08/2026" or "08-2026"
-  const numericMatch = trimmed.match(/(\d{1,2})[\/\-](\d{4})/);
-  if (numericMatch) {
-    const monthNum = parseInt(numericMatch[1], 10);
-    const year = numericMatch[2];
-    const months = [
-      'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
-      'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'
-    ];
-    if (monthNum >= 1 && monthNum <= 12) {
-      return `${months[monthNum - 1]} de ${year}`;
-    }
-  }
-
-  return trimmed;
+  return formatReferenceMonthYearPt(period);
 }
 
 interface SendReceiptModalProps {

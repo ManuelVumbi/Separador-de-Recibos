@@ -28,12 +28,14 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
   const [editName, setEditName] = useState('');
   const [editMecan, setEditMecan] = useState('');
   const [editNetPay, setEditNetPay] = useState('');
+  const [editPeriod, setEditPeriod] = useState('');
 
   useEffect(() => {
     if (receipt) {
       setEditName(receipt.employeeName);
       setEditMecan(receipt.mechanicalNumber);
       setEditNetPay(String(receipt.netPay || ''));
+      setEditPeriod(receipt.period || '');
       setIsEditing(false);
     }
   }, [receipt]);
@@ -46,13 +48,20 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
     if (editName.trim() && onUpdateReceipt) {
       const parsedNet = parseFloat(editNetPay.replace(/\s+/g, '').replace(',', '.'));
       const finalNet = !isNaN(parsedNet) && parsedNet > 0 ? parsedNet : receipt.netPay;
+      const finalPeriod = editPeriod.trim() || receipt.period;
       const updated: ReceiptData = {
         ...receipt,
         employeeName: editName.trim(),
         mechanicalNumber: editMecan.trim() || receipt.mechanicalNumber,
         netPay: finalNet,
+        period: finalPeriod,
         suggestedFileName: formatFileName(
-          { ...receipt, employeeName: editName.trim(), mechanicalNumber: editMecan.trim() },
+          {
+            ...receipt,
+            employeeName: editName.trim(),
+            mechanicalNumber: editMecan.trim(),
+            period: finalPeriod,
+          },
           namingPattern
         ),
       };
@@ -115,6 +124,13 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                     onChange={(e) => setEditNetPay(e.target.value)}
                     placeholder="Líquido AKZ"
                     className="px-2.5 py-1 text-xs border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-950 font-mono text-slate-800 dark:text-slate-200 focus:outline-none w-28"
+                  />
+                  <input
+                    type="text"
+                    value={editPeriod}
+                    onChange={(e) => setEditPeriod(e.target.value)}
+                    placeholder="Ex: Novembro 2026"
+                    className="px-2.5 py-1 text-xs border border-slate-300 dark:border-slate-700 rounded bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-200 focus:outline-none w-32"
                   />
                   <button
                     onClick={handleSaveEdit}
